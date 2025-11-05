@@ -1,0 +1,105 @@
+# ============================
+# 📦 Install & import libraries
+# ============================
+!pip install pgmpy --quiet
+
+import pandas as pd
+import io
+from google.colab import files
+from sklearn.preprocessing import LabelEncoder
+from pgmpy.models import DiscreteBayesianNetwork
+from pgmpy.estimators import BayesianEstimator
+from pgmpy.inference import VariableElimination
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import accuracy_score, precision_score, recall_score
+
+# ============================
+# 📤 Step 1: Upload dataset
+# ============================
+print("📁 Please upload your dataset file (CSV or Excel)...")
+uploaded = files.upload()
+
+# Get uploaded filename automatically
+filename = list(uploaded.keys())[0]
+print(f"✅ File '{filename}' uploaded.")
+
+# Detect and read file
+if filename.endswith('.csv'):
+    data = pd.read_csv(io.BytesIO(uploaded[filename]))
+elif filename.endswith(('.xls', '.xlsx')):
+    data = pd.read_excel(io.BytesIO(uploaded[filename]))
+else:
+    raise ValueError("Please upload a CSV or Excel file only.")
+
+print("\n🔹 Preview of your dataset:")
+display(data.head())
+
+# ============================
+# 🧩 Step 2: Encode categorical columns
+# ============================
+encoded = pd.DataFrame()
+encoders = {}
+
+for col in data.columns:
+    le = LabelEncoder()
+    encoded[col] = le.fit_transform(data[col].astype(str))
+    encoders[col] = le
+
+print("\n✅ All columns encoded successfully!")
+
+# ============================
+# 🔗 Step 3: Define network structure manually
+# ============================
+# 👉 Edit this part to match your dataset’s relationships
+# Example for “Season → Sprinkler → WetGrass” type structure:
+edges = [
+    ('Season', 'Sprinkler'),
+    ('Season', 'Rain'),
+    ('Sprinkler', 'WetGrass'),
+    ('Rain', 'WetGrass'),
+    ('Rain', 'SlipperyRoad'),
+    ('SlipperyRoad', 'Accident')
+]
+
+# Create and train the model
+model = DiscreteBayesianNetwork(edges)
+model.fit(encoded, estimator=BayesianEstimator, equivalent_sample_size=5)
+inference = VariableElimination(model)
+
+print("\n✅ Bayesian Network trained successfully!")
+
+# ============================
+# 📊 Step 4: Evaluate the model
+# ============================
+target_var = 'Accident'  # 🔁 change this if your target column is different
+
+train, test = train_test_split(encoded, test_size=0.2, random_state=42)
+eval_model = DiscreteBayesianNetwork(edges)
+eval_model.fit(train, estimator=BayesianEstimator, equivalent_sample_size=5)
+
+X_test = test.drop(target_var, axis=1)
+y_true = test[target_var]
+y_pred = eval_model.predict(X_test)[target_var]
+
+acc = accuracy_score(y_true, y_pred)
+prec = precision_score(y_true, y_pred, average='weighted', zero_division=0)
+rec = recall_score(y_true, y_pred, average='weighted', zero_division=0)
+
+print("\n📈 Model Performance:")
+print(f"Accuracy : {acc:.2%}")
+print(f"Precision: {prec:.2%}")
+print(f"Recall   : {rec:.2%}")
+
+# ============================
+# 🔍 Step 5: Inference example
+# ============================
+# Example query: P(SlipperyRoad | Accident = 'Yes')
+# You can replace variables & evidence names as per your dataset
+try:
+    yes_acc_idx = list(encoders[target_var].classes_).index('Yes')
+    result = inference.query(variables=['SlipperyRoad'],
+                             evidence={target_var: yes_acc_idx})
+    print("\n🔮 Example Query Result:")
+    print(result)
+except Exception as e:
+    print(f"\n⚠️ Query skipped (adjust variable names): {e}")
